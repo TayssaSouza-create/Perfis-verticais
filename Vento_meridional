@@ -1,0 +1,110 @@
+## Script de Perfis Verticais Latitudinais de Anomalia de Vento Meridional
+
+#importar bibliotecas
+from scipy import stats
+import cartopy.crs as ccrs
+import cartopy.feature as cfeature
+import matplotlib.pyplot as plt
+import matplotlib.colors
+import metpy.calc as mpcalc
+from metpy.units import units
+import numpy as np
+import xarray as xr
+import cartopy.io.shapereader as shpreader # Import shapefiles
+import cmocean
+import matplotlib.colors as mcolors
+from matplotlib.ticker import LogLocator, FuncFormatter
+
+# ignora avisos
+import warnings
+warnings.filterwarnings ("ignore")
+
+#Abrindo os dados
+file = xr.open_dataset(
+'/content/drive/MyDrive/Perfis verticais /dados_vv.nc'
+                        ).metpy.parse_cf().sel(valid_time=slice('1980-01-01T00:00:00',
+                                      '2020-12-31T00:00:00'))
+
+# Obtendo lon e lat
+lon = file['longitude'].values
+lat = file['latitude'].values
+
+# Criação de grade bidimensional a partir de lon e lat
+lon_grid, lat_grid = np.meshgrid(lon, lat)
+
+## Calculos a serem feito
+
+# CLIMATOLOGIA
+# quero calcular a climatlogia separada para os meses
+
+clima_v = file['v'].sel(valid_time=slice('1991-01-01','2020-12-31')).groupby('valid_time.month').mean(dim='valid_time')
+
+# Niveis
+niveis = [1000, 900, 800, 700, 600, 500, 400, 300, 200, 100]
+
+# Anos de extremos
+anos_list = {
+    'Maximo_Gelo': [1986,1990,1998,1999,2001,2017,2018,2020,2021],
+    'Minimo_Gelo': [1980,1988,1991,2002,2007,2011,2014,2013,2015]
+}
+
+  ## Recortar e fazer a média da longitude na região de (-45, -10)
+
+# As bordas da longitude para fazer a média
+lon_oeste = -45
+lon_leste = -10
+
+# Loop vai rodar para o Máximo e depois para o Mínimo
+for key, anos in anos_list.items():
+    print(f"Processando {key} - Fazendo a média da longitude ({lon_oeste}° até {lon_leste}°)")
+
+    # Filtra apenas os anos da lista (Max ou Min)
+    dados_anos = file.sel(valid_time=file['valid_time'].dt.year.isin(anos))
+
+    # Corta a faixa de longitude e faz a média
+    dados_lon_media = dados_anos['v'].sel(longitude=slice(lon_oeste, lon_leste)).mean(dim='longitude')
+
+    clima_lon_media = clima_v.sel(longitude=slice(lon_oeste, lon_leste)).mean(dim='longitude')
+
+    # ANOMALIA
+    # Calcula a anomalia para todos os meses dos anos selecionados
+    anomalia_v = (dados_lon_media.groupby('valid_time.month') - clima_lon_media)
+    anomalia_2d = anomalia_v.mean(dim='valid_time')
+
+    # Verifica os valores de max e min da anomalia média final
+    print(f"Anomalia Mínima: {anomalia_2d.min().values:.2f} | Anomalia Máxima: {anomalia_2d.max().values:.2f}")
+
+    ## Plotar os gráficos
+    plt.figure(figsize=(20, 25))
+    plt.rc('font', size=29)
+
+    from matplotlib.colors import LinearSegmentedColormap
+    colors = ['#053061','#124984','#327cb7','#599ec3','#bedbec','#ffffff','#f8bfa4',
+              '#e58368','#c43b3c','#8a0b25','#690020']
+
+    levels = [-0.6, -0.5, -0.4, -0.3, -0.2, -0.1, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6] # para v
+
+    v = plt.contourf(lat,
+                     niveis,
+                     anomalia_2d,
+                     levels=levels,
+                     cmap=LinearSegmentedColormap.from_list('teste', colors, N=len(levels) - 1),
+                     extend='both'
+                     )
+
+    barra_de_cores = plt.colorbar(v, orientation='horizontal', pad=0.04, fraction=0.04)
+    barra_de_cores.ax.tick_params(labelsize=30)
+
+    plt.gca().invert_yaxis()
+    plt.yscale('log')
+
+    yticks = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
+    plt.yticks(yticks, [str(y) for y in yticks])
+
+    titulo = key.replace('_', ' ')
+    plt.title(f"{titulo}\nMédia de Long: {lon_oeste}° a {lon_leste}° V",
+              fontweight='bold', fontsize=30, loc='right')
+
+    plt.savefig(f'/content/drive/MyDrive/Perfis verticais /Vento_Meridional_{key}.png', bbox_inches='tight')
+    plt.grid(True)
+    plt.show()
